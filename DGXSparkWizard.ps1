@@ -255,9 +255,13 @@ EOS
 chmod +x ~/start-ai.sh
 if curl -sf http://127.0.0.1:8002/health >/dev/null 2>&1; then echo "already serving"; echo PASS; exit 0; fi
 ~/start-ai.sh >/dev/null
+# NOTE: right after "HTTP server started" the API accepts TCP but the engine is
+# still loading, so requests get "connection reset by peer" for several minutes.
+# That is normal. Only /v1/models returning JSON with the model id means ready.
 for i in $(seq 1 130); do
-  if curl -sf http://127.0.0.1:8002/health >/dev/null 2>&1; then echo "serving after ~$((i*10))s"; echo PASS; exit 0; fi
+  if curl -sf --max-time 5 http://127.0.0.1:8002/v1/models 2>/dev/null | grep -q '"id"'; then echo "serving after ~$((i*10))s"; echo PASS; exit 0; fi
   docker ps --format "{{.Names}}" | grep -qx my-ai || { docker logs --tail 5 my-ai 2>&1; echo FAIL; exit 0; }
+  [ $((i % 6)) -eq 0 ] && echo "still loading (~$((i*10))s) - resets/empty replies are normal here"
   sleep 10
 done
 echo "not ready yet - likely still compiling; run this step again in a few minutes"
